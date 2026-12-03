@@ -92,4 +92,7 @@ cryptographically linked, and the *binary* is reproducible from the single
 committed `.rs` source. The *GPU path* is not — there is no `nvcc` and no
 device on the recording host. That last gap is the one that matters for a
 FHERMA measurement, and it is why the coverage claim in
-[`../fherma.toml`](../fherma.toml) is scoped rather than open.
+[`../fherma.toml`](../fherma.toml) is scoped rather than open. That file is the
+descriptive manifest; the build and run contract lives separately in
+[`../fherma/fherma.toml`](../fherma/fherma.toml), which is generated and must not be
+edited.
