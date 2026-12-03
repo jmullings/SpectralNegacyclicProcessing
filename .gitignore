@@ -1,0 +1,32 @@
+# Rust build artefacts
+# `target/` also holds the prebuilt certifier at target/release/, so it stays
+# out of git; rebuild it with the command in docs/reproducing.md.
+target/
+Cargo.lock
+
+# Certificates written by a local run (bare-filename --out lands here).
+# The archival certificates under certificates/ are tracked.
+certificates/*.tmp
+
+# macOS
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Local scratch
+/tmp/
+*.tmp
+*.orig
+*.bak
+
+# LaTeX build artefacts (docs/paper)
+*.aux
+*.log
+*.out
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.toc

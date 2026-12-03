@@ -1,0 +1,51 @@
+Spectral Negacyclic Processing
+Batched negacyclic polynomial multiplication over Z_q[X]/(X^N+1)
+using a warp-level radix-4 NTT for NVIDIA Blackwell GPUs.
+
+Copyright 2026 Jason Mullings, BetaPrecision.com
+
+This product is licensed under the Apache License, Version 2.0.
+See the LICENSE file for the full text of that licence.
+
+--------------------------------------------------------------------------
+ATTRIBUTION
+--------------------------------------------------------------------------
+
+The name "Spectral Negacyclic Processing" and the accompanying
+certificate artefacts, benchmarks and technical documentation are the
+work of Jason Mullings / BetaPrecision.com.
+
+If you redistribute this software or any derivative work, you must
+retain this NOTICE file and the copyright notice above, as required by
+Section 4 of the Apache License, Version 2.0.
+
+--------------------------------------------------------------------------
+THIRD-PARTY COMPONENTS
+--------------------------------------------------------------------------
+
+The Number Theoretic Transform, the negacyclic wrap and the Crandall
+modular-reduction technique are prior art and are not claimed as
+original to this work. See the technical paper in docs/paper/ for
+citations.
+
+The certificate engine links against GMP (GNU Multiple Precision
+Arithmetic Library), licensed under the GNU LGPL v3 or the GNU GPL v2.
+GMP is not included in this repository; it is a system dependency and
+is obtained separately by the person building the software.
+
+--------------------------------------------------------------------------
+COMMERCIAL LICENSING ENQUIRIES
+--------------------------------------------------------------------------
+
+This software is offered under the Apache License, Version 2.0. No
+separate or additional licence is required in order to use, modify or
+distribute it, whatever the size of the organisation doing so.
+
+Commercial support, integration assistance, bespoke optimisation work
+and non-public deliverables are available separately. Enquiries:
+
+    admin@betaprecision.com
+
+Any such engagement is a separate agreement and does not alter,
+restrict or condition the rights granted to you by the Apache License,
+Version 2.0.

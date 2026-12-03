@@ -1,0 +1,110 @@
+# FHERMA implementation manifest
+# Kernel: polynomial-multiplication/negacyclic-batched@1.0.0
+#   "Batched Negacyclic Polynomial Multiplication over Wide Integers"
+
+[kernel]
+name        = "NTT for Blackwell, warp-level radix-4"
+slug        = "ntt-blackwell-warp-radix4"
+specification = "negacyclic-batched@1.0.0"
+approach    = "no-cryptography"
+scheme      = "CKKS"
+library     = "none"
+licence     = "Apache-2.0"
+tags        = [
+  "NTT", "radix-4", "Blackwell", "CUDA", "warp-level",
+  "negacyclic", "wide-integer arithmetic", "RNS", "batching", "GPU optimisation",
+]
+
+[description]
+summary = """
+Blackwell-optimised batched negacyclic polynomial multiplication using a warp-level
+radix-4 NTT, with wide-integer coefficient arithmetic, GPU-resident execution, and
+configurable transform decomposition.
+"""
+
+# ---------------------------------------------------------------------------
+# Coverage
+#
+# Bounded by what the device kernels can address, not by what has been measured
+# on every point. swi_ctx_init enforces each bound and rejects the point loudly
+# rather than producing a wrong transform:
+#
+#   N <= 65536    one block holds the whole transform, N words of shared memory
+#   L <= 64       W <= 2048, the word-plane width the fold stage is sized for
+#   K <= 32       RNS primes, checked against the exact reconstruction bound
+#   B <= 256      batch elements resident at once
+#
+# N above 16384 needs the device to grant a dynamic shared-memory limit larger
+# than the 48-64 KiB default, which Ampere and newer do. On an older part the
+# point is rejected at setup, inside fherma_init, not inside the timed region.
+# ---------------------------------------------------------------------------
+[coverage]
+status = "target-only"
+
+[[coverage.block]]
+B = { min = 1,  max = 256 }
+N = { min = 64, max = 65536 }
+W = { min = 32, max = 2048 }
+
+# ---------------------------------------------------------------------------
+# Artifacts
+# ---------------------------------------------------------------------------
+[artifacts]
+paper      = false
+repository = true
+image      = false
+# The measurable artifact is fherma/ — a `kind = "solution"` package with its own
+# fherma.toml, CMakeLists.txt and solve.cu, which wraps the same CUDA engine
+# this repository benchmarks. It is built and run by the FHERMA pipeline; no
+# container image is published from here.
+
+[artifacts.source_bundle]
+path = "."
+notes = """
+Rust reference engine (negacyclic_swi_certificate.rs), CUDA kernels
+(src/cuda/swi_ntt32.cu, src/cuda/swi_metal_v2.cu), the extern "C" engine
+façade (src/cuda/swi_engine_lib.cpp), shared headers (include/swi_common.h,
+include/swi_engine.h, include/negacyclic/), certificates (certificates/),
+verification scripts (scripts/), and the FHERMA harness package (fherma/).
+"""
+
+# ---------------------------------------------------------------------------
+# Environment
+# ---------------------------------------------------------------------------
+[environment.machine]
+# The measurable artifact is GPU-resident: fherma_run launches the transform and
+# returns with the coefficients still on the device, and fherma_d2h copies them
+# back afterwards. A host without a CUDA device cannot run it.
+gpu  = true
+cuda = true
+rocm = false
+
+[environment.image]
+# Toolchains required to build the measurable artifact from source: nvcc for the
+# CUDA translation unit, a C++17 host compiler for the driver, GMP for the
+# in-engine schoolbook reference.
+cuda = true
+gcc  = true
+gmp  = true
+
+[environment.minimum]
+memory_gb     = 2
+cores         = 1
+gpu_memory_gb = 4
+
+[environment.harness]
+# Satisfied: fherma/solve.cu implements fherma_init / fherma_h2d / fherma_run /
+# fherma_d2h / fherma_free against the platform's fherma.h, and fherma/fherma.toml
+# declares the build and run commands.
+language = "cpp"
+image    = "fherma"
+
+# ---------------------------------------------------------------------------
+# Verification
+# ---------------------------------------------------------------------------
+[verification]
+certificates    = "certificates/"
+results_doc     = "docs/certificate-results.md"
+reproducing_doc = "docs/reproducing.md"
+verify_command  = "python3 scripts/verify_certificate.py certificates/*.json"
+regenerate      = "python3 scripts/gen_certificate_results.py > docs/certificate-results.md"
