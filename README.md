@@ -742,7 +742,14 @@ Two intervals are reported, and the difference matters:
 **The barrier is not optional.** `swi_engine_run` queues and returns; the
 platform's `settle()` stops the clock, not the next call. A driver that timed
 `swi_engine_run` without a following synchronisation would be timing the
-queueing. `snp_sync` supplies that barrier.
+queueing. `snp_sync` supplies that barrier (in the driver; `solve.cu` gets it
+from the platform's harness, which settles after every call).
+
+The `run` row is the scored one only because of where `solve.cu` puts the work.
+`fherma_run` calls `swi_engine_run` and nothing else; the copy up is in
+`fherma_h2d` and the copy back in `fherma_d2h`. Both are clocked separately and
+neither counts. That split is a choice, not a requirement — moving the copy in
+would move the transfer into the score.
 
 `--reference` compares every coefficient against `fherma/snp/reference.cpp`, an
 independent schoolbook negacyclic convolution on GMP that shares no code with the
