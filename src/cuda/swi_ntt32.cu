@@ -389,12 +389,14 @@ __global__ void crt_fold_kernel(
 static const int kSwiMaxN     = SWI_NTT_SMEM_HARD_MAX;
 static const int kSwiMaxL     = 64;
 // RNS limbs. The reconstruction bound is prod(p_r) > 2*N*(q-1)^2, so K has to
-// cover 2W + log2(2N) bits; at ~30 bits per prime that is ~W/15 limbs. 64 limbs
-// carry W up to 951 at N=65536, and the certified W=1747 point needs 56. The
-// prep kernel's shared-memory staging is (K*L16 + L16) half-limbs, 16 KB at
-// K=64 L=64, and the accumulator plane is L16 wide and does not grow with K, so
-// neither the block's shared memory nor its register budget constrains this.
-static const int kSwiMaxK     = 64;
+// cover 2W + log2(2N) bits; at ~30 bits per prime that is ~(2W + log2(2N))/30
+// limbs. At N=65536 that is 64 limbs for W=951 and 118 for the certified W=1747
+// point, so the ceiling is 128: the search window and the bound, not the
+// storage, are what limit W. The prep kernel's shared-memory staging is
+// (K*L16 + L16) half-limbs, 14.2 KB at K=128 L=55, and the accumulator plane is
+// L16 wide and does not grow with K, so neither the block's shared memory nor
+// its register budget constrains this.
+static const int kSwiMaxK     = 128;
 static const int kSwiMaxBatch = 256;
 // Elements of the B x K x N working set processed before the batch loop
 // advances. Keeps the RNS planes resident instead of streaming over PCIe
@@ -537,13 +539,17 @@ static bool choose_rns_primes(const std::vector<uint32_t>& q_words, int N, int W
 
     primes_out.clear();
     const uint32_t step = (uint32_t)(2 * N);
-    uint32_t k = ((1U << 30) - 2) / step;   // start just below 2^31
+    // Start just below 2^31: the largest k with k*step + 1 < 2^31.
+    uint32_t k = ((1U << 31) - 2) / step;
     std::vector<uint32_t> prod(1, 1);
-    while ((int)primes_out.size() < kSwiMaxK) {
+    // Primes of the form k*step + 1 thin out as k descends, so a window can
+    // legitimately hold none. Only give up when k is exhausted, not when one
+    // window comes back empty.
+    while ((int)primes_out.size() < kSwiMaxK && k > 0) {
         bool pushed = false;
-        for (int tries = 0; tries < 64 && k > 0; ++tries, --k) {
+        for (int tries = 0; tries < 512 && k > 0; ++tries, --k) {
             uint32_t cand = k * step + 1;
-            if (cand < (1U << 30) || cand >= (1U << 31)) continue;
+            if (cand <= (1U << 30) || cand >= (1U << 31)) continue;
             if (!is_prime_u64(cand)) continue;
             bool dup = false;
             for (uint32_t e : primes_out) if (e == cand) dup = true;
