@@ -6,3 +6,8 @@ certificates
 scripts
 docs
 *.png
+
+# A host CMake tree must never enter the image: its CMakeCache.txt names
+# absolute host paths and makes the in-image configure fail.
+fherma/build
+build

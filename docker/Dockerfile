@@ -35,20 +35,21 @@ COPY include/ include/
 COPY src/ src/
 COPY fherma/ fherma/
 
-# The target architecture is an argument, not a constant. fherma/CMakeLists.txt
-# defaults to sm_89 with CUDA_ARCHITECTURES OFF, which yields a cubin for one
-# card only; anything newer fails to load it. The default here is `real`, which
-# emits a cubin for sm_89 and one for sm_100 (Blackwell), plus PTX behind them
-# so a later card still loads the code. `-arch=real` takes a list; plain
-# `-arch=` takes one architecture and rejects the rest. Override with
-#   --build-arg FHERMA_CUDA_ARCH=real
-ARG FHERMA_CUDA_ARCH="real"
+# Target architectures, in the form nvcc accepts as a CUDA_ARCHITECTURES list.
+# A `-real` entry emits a cubin for that card; `-virtual` emits PTX that a
+# later card JITs on load. The default below therefore ships an sm_89 cubin
+# (the L40S the generated file names) plus sm_100 PTX, which a Blackwell card
+# JITs. Confirmed with `cuobjdump --list-elf` / `--list-ptx` on the objects:
+# one sm_89 cubin, one sm_100 PTX. Use `100-real` to ship a Blackwell cubin.
+# Override with
+#   --build-arg FHERMA_CUDA_ARCH_LIST="89-real;100-real"
+ARG FHERMA_CUDA_ARCH_LIST="89-real;100-virtual"
 
 # fherma/fherma.toml carries the build command the platform runs. Running the
 # same command here is what makes this image a check of the real build.
 RUN cmake -S fherma -B fherma/build \
         -DCMAKE_BUILD_TYPE=Release \
-        -DFHERMA_CUDA_ARCH="${FHERMA_CUDA_ARCH}" \
+        -DFHERMA_CUDA_ARCH_LIST="${FHERMA_CUDA_ARCH_LIST}" \
     && cmake --build fherma/build --parallel "$(nproc)"
 
 # ---------------------------------------------------------------------------

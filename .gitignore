@@ -30,3 +30,7 @@ __pycache__/
 *.fdb_latexmk
 *.synctex.gz
 *.toc
+
+# CMake build trees, including the one the Docker build creates
+build/
+fherma/build/
