@@ -896,6 +896,13 @@ static void swi_execute(Ctx& ctx, cudaEvent_t* ev, int* n_ev) {
             acc16, c_off, ctx.d_q_words, ctx.delta_u32, N, ctx.W, L, s);
         mark(5);
     }
+
+    // The measured operation must not hand back a queue with work still in it.
+    // Every launch above is asynchronous, so without this the result is only
+    // finished by whichever blocking copy drains the stream next — in the FHERMA
+    // harness that is fherma_d2h, which is outside the ranked time. One
+    // synchronisation after the last chunk, not one per chunk.
+    CUDA_CHK(cudaDeviceSynchronize());
 }
 
 // ---------------------------------------------------------------------------

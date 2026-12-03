@@ -289,6 +289,30 @@ int main(int argc, char** argv) {
     std::vector<std::string> cases;
     report(answers_root, init_took.count(), cases);
 
+    // Untimed warm-up. The first timed call would otherwise pay for the CUDA
+    // context's first launches, the JIT of the 64K-point shared-memory kernel
+    // and the device pages' first touch — at B = 128 that is not noise. The
+    // first case is run once here, its time and its answer both discarded, so
+    // that case 0 is measured on the same footing as the rest. A warm-up that
+    // throws is not fatal: the real case will report the same failure.
+    if (total > 0) {
+        const fs::path warm = root / "cases" / numbered(0);
+        try {
+            fherma::Inputs in{};
+            in.a = read<uint32_t>(warm, "a", {static_cast<int64_t>(p.B), static_cast<int64_t>(p.N), static_cast<int64_t>(p.L)});
+            in.b = read<uint32_t>(warm, "b", {static_cast<int64_t>(p.B), static_cast<int64_t>(p.N), static_cast<int64_t>(p.L)});
+            // FHERMA_H2D_BEGIN
+            fherma_h2d(state, in);
+            // FHERMA_H2D_END
+            fherma::Outputs warm_answer = fherma_run(state, in);
+            // FHERMA_D2H_BEGIN
+            fherma_d2h(state, std::move(warm_answer));
+            // FHERMA_D2H_END
+        } catch (const std::exception&) {
+            // Reported by case 0 itself.
+        }
+    }
+
     for (size_t i = 0; i < total; ++i) {
         const fs::path where = root / "cases" / numbered(i);
         const fs::path answers = answers_root / numbered(i);
