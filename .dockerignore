@@ -1,0 +1,8 @@
+# The image compiles include/, src/ and fherma/ and nothing else.
+.git
+target
+notebooks
+certificates
+scripts
+docs
+*.png

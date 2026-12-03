@@ -1,7 +1,7 @@
 # GENERATED for polynomial-multiplication/negacyclic-batched@1.0.0. Do not edit -
 # `fherma implementation init --update` rewrites it.
 #
-# Edited from the generated CUDA CMakeLists in four places, all marked below.
+# Edited from the generated CUDA CMakeLists in six places, all marked below.
 # `--update` restores the generated text, so re-apply these after any update.
 #
 # The submission is the repository's engine (src/cuda/swi_ntt32.cu) compiled as
@@ -22,16 +22,16 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
-# The GPU to build for, left as the generated file had it: sm_89 is the NVIDIA
-# L40S the generated comment names for the runners. Override with
-# -DFHERMA_CUDA_ARCH=sm_90 for another card. -arch= covers only the one
-# architecture, so a card older than sm_89 will not load the binary.
-set(FHERMA_CUDA_ARCH sm_89 CACHE STRING "nvcc -arch value")
+# The generated file's architecture knob. It is no longer used: EDIT 4 below
+# replaced it with FHERMA_CUDA_ARCH_LIST, which can name more than one card.
+# It is kept so the variable the generated file defines still exists for
+# anything that reads it.
+set(FHERMA_CUDA_ARCH sm_89 CACHE STRING "nvcc -arch value (unused; see FHERMA_CUDA_ARCH_LIST)")
 
-# EDIT 1 of 4: the repository root, for include/ and src/cuda/.
+# EDIT 1 of 6: the repository root, for include/ and src/cuda/.
 get_filename_component(SWI_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
 
-# EDIT 2 of 4: the engine joins the build. swi_engine_lib.cpp includes
+# EDIT 2 of 6: the engine joins the build. swi_engine_lib.cpp includes
 # swi_ntt32.cu with its benchmark `main` renamed out of the way, so the kernels
 # measured here are the kernels the repository benchmarks.
 add_executable(solution
@@ -39,21 +39,46 @@ add_executable(solution
   solve.cu
   ${SWI_ROOT}/src/cuda/swi_engine_lib.cpp)
 
+# EDIT 3 of 6: compile swi_engine_lib.cpp as CUDA. CMake picks the compiler from
+# the file extension, and a .cpp is handed to the host compiler, which does not
+# know __global__ or __device__. The file includes swi_ntt32.cu, so it is CUDA
+# source whatever it is named.
+set_source_files_properties(${SWI_ROOT}/src/cuda/swi_engine_lib.cpp
+  PROPERTIES LANGUAGE CUDA)
+
 target_include_directories(solution PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}
   ${SWI_ROOT}/include
   ${SWI_ROOT}/src/cuda)
 
+# EDIT 4 of 6: the architectures, as a list CMake can expand.
+#
+# FHERMA_CUDA_ARCH is a single `-arch=` value, because that is what `-arch=`
+# accepts: one architecture. A binary built for one card will not load on
+# another, so the list lives here instead. `CUDA_ARCHITECTURES` takes semicolon
+# separated real/virtual pairs — 89-real emits a cubin for the L40S the
+# generated file names, 100-virtual is PTX a Blackwell card JITs — and
+# CUDA_ARCHITECTURES OFF below is what kept it from being used at all.
+#
+# Override with -DFHERMA_CUDA_ARCH_LIST="89-real;100-real" to drop the PTX, or
+# pass any other list; CMake translates each entry to -gencode.
+set(FHERMA_CUDA_ARCH_LIST "89-real;100-virtual" CACHE STRING
+  "CMake CUDA_ARCHITECTURES list, e.g. 89-real;100-real")
+
 set_target_properties(solution PROPERTIES
-  CUDA_ARCHITECTURES OFF
+  CUDA_ARCHITECTURES "${FHERMA_CUDA_ARCH_LIST}"
   CUDA_SEPARABLE_COMPILATION ON)
 
-# EDIT 3 of 4: no -dlto. The generated file carries it because cuPQC's device
-# objects need it; nothing here does, and device LTO only lengthens the link.
-target_compile_options(solution PRIVATE
-  $<$<COMPILE_LANGUAGE:CUDA>:-arch=${FHERMA_CUDA_ARCH}>)
+# EDIT 5 of 6: no -dlto, and no -arch=. The generated file carries -dlto
+# because cuPQC's device objects need it; nothing here does, and device LTO
+# only lengthens the link. The generated -arch=${FHERMA_CUDA_ARCH} is removed
+# too: CUDA_ARCHITECTURES already emits -gencode, and passing both means nvcc
+# silently takes the last, so one of them would not be the architecture asked
+# for. The list above is the one authority.
+# No target_compile_options for CUDA: nothing here needs one, and the
+# generated -arch= is the only thing that had to go.
 
-# EDIT 4 of 4: GMP, the engine's only external dependency. It derives the
+# EDIT 6 of 6: GMP, the engine's only external dependency. It derives the
 # modulus and a guaranteed-primitive 2N-th root on the host, and backs the
 # engine's independent verification path.
 #

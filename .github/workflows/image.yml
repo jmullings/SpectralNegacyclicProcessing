@@ -1,0 +1,76 @@
+# Publishes the build-check image for the negacyclic-batched CUDA engine.
+#
+# This image is not the FHERMA runtime image and cannot be submitted as one:
+# FHERMA selects images from its own catalogue by digest. What it is for:
+#
+#   1. Proof that the engine's CUDA translation unit and the fherma/ harness
+#      compile, from a clean tree, with the build command fherma/fherma.toml
+#      declares. No GPU is involved and no kernel is run.
+#   2. A pullable artifact referenced by the repository README.
+#
+# Built on GitHub's amd64 runners, so nothing is emulated.
+name: image
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docker/**"
+      - ".github/workflows/image.yml"
+      - "include/**"
+      - "src/**"
+      - "fherma/**"
+  pull_request:
+    paths:
+      - "docker/**"
+      - ".github/workflows/image.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      # buildx with the docker-container driver, so the cache export works; the
+      # default driver cannot write a cache to a registry.
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=ref,event=branch
+            type=sha,format=long
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      # On a pull request: build only, and fail the check if the engine does not
+      # compile. On main: build and push.
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: linux/amd64
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=registry,ref=${{ env.IMAGE }}:buildcache
+          cache-to: type=registry,ref=${{ env.IMAGE }}:buildcache,mode=max
