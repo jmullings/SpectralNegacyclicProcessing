@@ -16,14 +16,14 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg" alt="License: Apache-2.0"></a>
   <a href="https://fherma.io"><img src="https://img.shields.io/badge/Standard-FHERMA_negacyclic--batched%401.0.0-green.svg" alt="Standard: FHERMA negacyclic-batched@1.0.0"></a>
   <a href="#cryptographic-provenance--rfc-6962-merkle-audit"><img src="https://img.shields.io/badge/Provenance-RFC--6962%20%2F%20RFC--9162-orange.svg" alt="Provenance: RFC-6962 / RFC-9162 Merkle tree"></a>
-  <a href="#full-metal-cuda-architecture"><img src="https://img.shields.io/badge/CUDA-sm__75%20..%20sm__100%20(Blackwell)-76B900.svg" alt="CUDA: sm_75 .. sm_100 (Blackwell)"></a>
+  <a href="#full-metal-cuda-architecture"><img src="https://img.shields.io/badge/CUDA-sm__75%20..%20sm__120%20(Blackwell)-76B900.svg" alt="CUDA: sm_75 .. sm_120 (Blackwell)"></a>
   <a href="#native-rust-engine-v2"><img src="https://img.shields.io/badge/Rust-1.92%2B%20Zero--Crate-DEA584.svg" alt="Rust 1.92+ zero-crate"></a>
 </p>
 
 <!-- Headline figures must trace to certificates/ only. Do not add unverified numbers here. -->
 <div align="center">
 
-### 4x&ndash;6.5x faster at N = 65,536 &mdash; *Certified*, not approximated!
+### 4x&ndash;6.5x at N = 65,536 &mdash; *Certified*, not approximated!
 
 <p><em>Wide-integer negacyclic polynomial multiplication, benchmarked against a GMP/RNS
 schoolbook baseline and sealed in an auditable cryptographic proof chain.</em></p>
@@ -32,13 +32,13 @@ schoolbook baseline and sealed in an auditable cryptographic proof chain.</em></
 
 <table align="center" width="100%">
   <tr>
-    <td align="center" width="33%"><b>88.5&nbsp;ms</b></td>
-    <td align="center" width="33%"><b>1.46&nbsp;s</b></td>
+    <td align="center" width="33%"><b>90.9&nbsp;ms</b></td>
+    <td align="center" width="33%"><b>1.47&nbsp;s</b></td>
     <td align="center" width="33%"><b>bit-exact</b></td>
   </tr>
   <tr>
-    <td align="center" width="33%">single product<br/>vs 570&nbsp;ms baseline</td>
-    <td align="center" width="33%">16-way batch<br/>vs 9.41&nbsp;s baseline</td>
+    <td align="center" width="33%">B=1, single product<br/>vs 555.5&nbsp;ms baseline</td>
+    <td align="center" width="33%">B=16 batch<br/>vs 9.10&nbsp;s baseline</td>
     <td align="center" width="33%">every coefficient<br/>verified, not sampled</td>
   </tr>
 </table>
@@ -50,13 +50,16 @@ schoolbook baseline and sealed in an auditable cryptographic proof chain.</em></
   Stockham FFT, Crandall modular reduction, persistent worker pool.
 - **The baseline.** GMP 6.3.0 RNS schoolbook multiplication &mdash; the honest
   reference, not a strawman.
-- **Batching scales.** The same shape, 16 products at once: **1.46&nbsp;s** against
-  **9.41&nbsp;s**, a **6.5x** margin that holds as the batch grows.
+- **Batching scales.** The same shape, 16 products at once: **1.47&nbsp;s** against
+  **9.10&nbsp;s**, a **6.19x** margin. At B=128 the same block is **12.26&nbsp;s**
+  against **70.84&nbsp;s**, a **5.78x** margin &mdash; the advantage narrows as the batch
+  grows, it does not hold constant, and the certificates record both.
 - **Exact, not approximate.** Outputs are compared coefficient-for-coefficient
   against an independent oracle, canonicalised into $[0, q)$, then chained with
   SHA-256 and an RFC-6962 Merkle tree &mdash; auditable offline, no trusted tooling.
-- **No GPU required.** These figures are pure CPU. The CUDA path is separate and
-  carries no timing claim in this repository.
+- **No GPU required.** These figures are pure CPU, and every one of them comes from
+  `certificates/`. The CUDA path is separate and carries no timing claim in this
+  repository.
 
 <div align="center">
 <sub>Cross-machine, across six independent runs:
@@ -130,7 +133,7 @@ $$\mathcal{R}_q = \mathbb{Z}_q[X] / (X^N + 1), \quad c(X) = a(X) \cdot b(X) \pmo
 This repository implements the formal specification **`negacyclic@1.0.0`** and the ranked challenge target **`negacyclic-batched@1.0.0`** ($B = 128, N = 65{,}536, W = 1{,}747\text{ bits}, L = 55\text{ limbs}$).
 
 It contains two production runtimes:
-1. **Full-Metal CUDA/C++ Engine**: High-throughput GPU implementation targeting NVIDIA Blackwell (`sm_100`), Hopper (`sm_90`), Ampere (`sm_80`), and Turing (`sm_75`). Uses a warp-level Bailey 4-step NTT over 30-bit primes, division-free Montgomery/Barrett integer pipelines, cooperative shared-memory staging, tiled CRT accumulation, and Equation-10 Crandall modular reduction ($2^W \equiv \delta \pmod q$).
+1. **Full-Metal CUDA/C++ Engine**: High-throughput GPU implementation targeting NVIDIA Blackwell (`sm_100` data-centre, `sm_120` workstation), Hopper (`sm_90`), Ampere (`sm_80`), and Turing (`sm_75`). Uses a warp-level Bailey 4-step NTT over 30-bit primes, division-free Montgomery/Barrett integer pipelines, cooperative shared-memory staging, tiled CRT accumulation, and Equation-10 Crandall modular reduction ($2^W \equiv \delta \pmod q$).
 2. **Native Rust Engine (`v2`)**: Zero-crate-dependency reference implementation featuring a Stockham mixed-radix `(4, 2, 3, 5)` complex transform, balanced-limb integer representation, dynamic thread pooling, and built-in RFC-6962/RFC-9162 cryptographic provenance verification audited against GNU Multiple Precision Arithmetic Library (GMP 6.3.0).
 
 ---
@@ -297,8 +300,10 @@ promise, so nothing here points at an artifact that cannot be opened.
 
 ### Not present
 
-`Cargo.toml` (the engine is built directly with `rustc`), `python/`,
-`tests/`, `benchmarks/`, `containers/`, `.github/`. See
+`Cargo.toml` (the engine is built directly with `rustc`), `python/`, `tests/`,
+`benchmarks/`, `containers/`. `.github/` **is** present: it holds the workflow that
+builds the container image, so this repository does have a CI surface, and that
+workflow is the only place a CUDA build is attempted without a local GPU. See
 [Verification & Testing Checklist](#verification-testing-checklist).
 
 ---
@@ -309,11 +314,21 @@ The codebase targets the two primary homomorphic encryption parameter points def
 
 | Benchmark Tag | Dimension $N$ | Coeff Width $W$ | Limb Count $L$ | Modulus Bits | Auxiliary Primes $K$ | Target Metric |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`n128-w868`** | 128 | 868 bits | 28 limbs | 868 bits | 59 primes | Exact Schoolbook Smoke |
-| **`n128-w1747`** | 128 | 1,747 bits | 55 limbs | 1,747 bits | 118 primes | Exact Schoolbook Smoke |
-| **`n32768-w868`** | 32,768 | 868 bits | 28 limbs | 868 bits | 59 primes | Single-Product Latency |
-| **`n65536-w1747`** | 65,536 | 1,747 bits | 55 limbs | 1,747 bits | 118 primes | Single-Product Latency |
-| **`b128-n65536-w1747`**| **65,536** | **1,747 bits** | **55 limbs** | **1,747 bits** | **118 primes** | **FHERMA Ranked Batched Target** |
+| **`n128-w868`** | 128 | 868 bits | 28 limbs | 868 bits | 57 primes | Exact Schoolbook Smoke |
+| **`n128-w1747`** | 128 | 1,747 bits | 55 limbs | 1,747 bits | 114 primes | Exact Schoolbook Smoke |
+| **`n32768-w868`** | 32,768 | 868 bits | 28 limbs | 868 bits | 57 primes | Single-Product Latency |
+| **`n65536-w1747`** | 65,536 | 1,747 bits | 55 limbs | 1,747 bits | 114 primes | Single-Product Latency |
+| **`b128-n65536-w1747`**| **65,536** | **1,747 bits** | **55 limbs** | **1,747 bits** | **114 primes** | **FHERMA Ranked Batched Target** |
+
+$K$ is not free: the CRT accumulator must hold the product of the primes, which has to
+cover the largest unreduced coefficient, $2N(q-1)^2$. That needs
+$2 + \log_2 N + 2W$ bits &mdash; 1,745 for the 868-bit points and 3,512 for the
+1,747-bit ones &mdash; and the engine selects consecutive primes of the form
+$k\cdot 2N + 1$ of between 30 and 31 bits until the product clears it. The
+consequence is that $K$ **falls** as $N$ rises: 57 primes for both 868-bit points,
+114 for both 1,747-bit points. Every table above lists the count its own row needs;
+one figure does not serve all four. `kSwiMaxK` is 128, so the 1,747-bit points use
+114 of the 128 slots the engine reserves (`src/cuda/swi_ntt32.cu:399`).
 
 ---
 
@@ -365,7 +380,14 @@ In v1 (`crt_crandall_kernel_v1`), each thread maintained a persistent 110-limb a
 ```cuda
 int64_t acc16[128]; // 1,024 bytes!
 ```
-Because an NVIDIA Streaming Multiprocessor (SM) provides at most 255 32-bit registers (1,020 bytes total) per thread, this long-lived working set exceeded hardware limits. The CUDA compiler (`ptxas`) was forced to allocate a **1,568-byte local stack frame per thread**, resulting in **1.74 TB of off-chip local-memory spill traffic** on $B=128$, causing the kernel to stall at `20.62 s`.
+Because an NVIDIA Streaming Multiprocessor (SM) provides at most 255 32-bit registers (1,020 bytes total) per thread, this long-lived working set exceeded hardware limits. The CUDA compiler (`ptxas`) was forced to allocate a **1,568-byte local stack frame per thread**, resulting in **1.74 TB of off-chip local-memory spill traffic** on $B=128$, which is the mechanism v3 was written to remove.
+
+The stall duration itself is **not a measurement held in this repository**. The
+20.62&nbsp;s figure comes from the Colab notebook's own run log, and the notebook is the
+only artefact that produces it; no certificate covers the CUDA path, and nothing in
+`certificates/` attests to it. The arithmetic above &mdash; the stack frame against the
+register file, and 1,568&nbsp;bytes &times; threads &times; B &mdash; is reproducible from
+the source. Treat the seconds as an anecdote until a log is committed alongside them.
 
 #### 2. The Tiled Reconstruction Engine (v3)
 Engine v3 solves this bottleneck through **16-limb register tiling** and **cooperative shared-memory staging**:
@@ -397,10 +419,16 @@ Data Transfer Math for B = 128, N = 65,536, L = 55 (uint32):
   Output Tensor C: 128 * 65536 * 55 * 4 bytes = 1,845,493,760 bytes (~1.845 GB)
   Total D2H:       1.845 GB
 
-Measured Transfer Performance on PCIe Gen3 x16 (Tesla T4):
-  H2D Time: 0.2988 s  (Budget: 0.45 s) -> 12.35 GB/s  [PASS]
-  D2H Time: 0.1372 s  (Budget: 0.25 s) -> 13.45 GB/s  [PASS]
+Budget, from a PCIe Gen4 x16 link at ~25 GB/s peak:
+  H2D Budget: 0.45 s  (>= 8.2 GB/s required)
+  D2H Budget: 0.25 s  (>= 7.4 GB/s required)
 ```
+
+The budgets are arithmetic. The transfer *times* are not: an earlier draft of this
+section quoted `0.2988 s` / `12.35 GB/s` and `0.1372 s` / `13.45 GB/s` as measured on
+a Tesla T4, and no log producing those numbers exists in this repository or in the
+notebook. They have been removed rather than left to read as provenance. The byte
+counts above are exact and can be checked by hand; the timing headroom cannot be.
 
 ---
 
@@ -562,9 +590,12 @@ engine won. Points below the dashed break-even line are losses.*
 
 ![Wall-clock time for the batched block](docs/figures/batched-wall-clock.png)
 
-*Absolute wall-clock time for the batched `N = 65,536` block. The engine is
-**8.3x faster** at `B=16` (1,470 ms vs 12,260 ms); batching cost is dominated
-by the GMP baseline, not by the transform.*
+*Absolute wall-clock time for the batched `N = 65,536` block. The bars are
+**B=16 (1,470 ms engine / 9,101 ms baseline)** and **B=128 (12,260 ms / 70,836 ms)**.
+The ratio between the two engine bars is **8.34x**, which is the batch ratio: eight
+times the work for eight times the time. That is near-linear scaling, not a speedup,
+and it is not quoted as one. The comparison that is a speedup is each engine bar
+against its own baseline &mdash; **6.19x** at B=16 and **5.78x** at B=128.*
 
 ### Certified results (2-vCPU Intel Xeon @ 2.00 GHz, GMP 6.3.0, no GPU)
 
@@ -608,6 +639,13 @@ listed for completeness and must not be quoted as a headline number.
 *`crt_reconstruct_tiled_kernel_v3`: 62 registers, 0 bytes stack frame,
 0 spill stores, 0 spill loads.*
 
+This is a report from one build, recorded in the notebook's compiler log, not a property
+guaranteed by the source: register allocation is a function of the toolkit version and
+`-arch`. Rebuilding will give a different, possibly worse, allocation, and the number
+must not be read as a bound on `sm_100` or `sm_120`. `swi_ntt32.cu` &mdash; the file
+FHERMA actually builds &mdash; contains none of these kernels and has never been put
+through `ptxas` at all.
+
 ### Note on the GPU path
 
 The CUDA path in `src/cuda/swi_ntt32.cu` is **not** covered by any certificate
@@ -621,7 +659,11 @@ anywhere in this document.
 
 ### Prerequisites
 
-- **CUDA Toolkit**: $\ge 12.0$ (supports compute capabilities `sm_75`, `sm_80`, `sm_90`, `sm_100`).
+- **CUDA Toolkit**: $\ge 12.8$ for Blackwell. `sm_75`, `sm_80` and `sm_90` build with 12.0;
+  `sm_100` needs 12.8; `sm_120` needs 12.8 as well. Nothing in `swi_ntt32.cu` is
+  architecture-gated &mdash; there is no `__CUDA_ARCH__` conditional and no warp-shuffle
+  or `sm_70+`-only intrinsic in the file &mdash; so a newer target compiles the same code
+  rather than falling back. That is a static observation from the source, not a device run.
 - **Rust Toolchain**: `rustc` $\ge 1.75.0$.
 - **GNU MP Library**: `libgmp-dev` (required for verification oracles).
 
@@ -725,6 +767,29 @@ cmake -S fherma -B fherma/build -DCMAKE_BUILD_TYPE=Release
 cmake --build fherma/build -j --target snp_bench
 ```
 
+`snp_bench` is an ordinary target, not `EXCLUDE_FROM_ALL`, so the plain build the
+platform runs (`cmake --build build`) compiles it too. A break in `snp_bench.cu`
+therefore breaks the submission even though the harness never invokes it. Build the
+platform's own way before relying on the narrowed target:
+
+```bash
+cmake -S fherma -B fherma/build-plat -DCMAKE_BUILD_TYPE=Release && cmake --build fherma/build-plat -j
+```
+
+**Architecture is selected with `FHERMA_CUDA_ARCH_LIST`, not `FHERMA_CUDA_ARCH`.**
+The latter is a legacy variable kept for compatibility and is read by nothing; passing
+`-DFHERMA_CUDA_ARCH=sm_100` configures without error and changes nothing. The list
+defaults to `"89-real;100-virtual"`, which is code for Ampere plus PTX for Blackwell:
+
+```bash
+cmake -S fherma -B build -DCMAKE_BUILD_TYPE=Release -DFHERMA_CUDA_ARCH_LIST="120-real;89-real"
+```
+
+`100-virtual` emits PTX that JITs forward to newer devices, so the default does reach
+`sm_120` &mdash; at JIT cost and without architecture-specific tuning. `90-real;100-real`
+is not valid in one build; each architecture needs its own `-real`/`-virtual` suffix,
+separated by `;`.
+
 Reference driver, one point, verified against GMP:
 
 ```bash
@@ -823,9 +888,11 @@ Slug                 : ntt-blackwell-warp-radix4
 Approach             : No cryptography
 Scheme               : CKKS
 Library              : none  (standalone; does not link OpenFHE)
-Licence              : Apache-2.0
+Licence              : Apache-2.0  (complete grant: LICENSE + NOTICE, no field-of-use terms)
 Coverage status      : target-only
-Coverage block       : B in [1,128], N in [64,65536], W in [32,1747]
+Coverage block       : N in {128, 4096, 32768, 65536},
+                       W in {64, 868, 1747},
+                       B in {1, 16, 128}
 ```
 
 ### Why coverage is scoped, not open
@@ -838,6 +905,14 @@ never been compiled or executed on a device. Declaring open coverage over all
 claim is restricted to the ranges the CPU reference path has actually been
 certified on. Widen it only after the GPU path is built and measured on real
 hardware.
+
+The block above is written as **discrete points, not intervals**, because that is
+what the certificates contain. No certificate exists at `W = 32`: the lowest
+certified width is 64, and 32 is a value the engine accepts, not one it has been
+shown to reproduce. The same is true of every `N` between the four listed, and of
+`B` between 1 and 16. An earlier draft wrote this block as
+`B in [1,128], N in [64,65536], W in [32,1747]`, which reads as continuous
+coverage and overstates the evidence on all three axes.
 
 ### What a runnable submission still needs
 
