@@ -1,7 +1,7 @@
 # GENERATED for polynomial-multiplication/negacyclic-batched@1.0.0. Do not edit -
 # `fherma implementation init --update` rewrites it.
 #
-# Edited from the generated CUDA CMakeLists in six places, all marked below.
+# Edited from the generated CUDA CMakeLists in seven places, all marked below.
 # `--update` restores the generated text, so re-apply these after any update.
 #
 # The submission is the repository's engine (src/cuda/swi_ntt32.cu) compiled as
@@ -92,3 +92,43 @@ find_path(GMP_INCLUDE_DIR NAMES gmp.h REQUIRED)
 
 target_include_directories(solution PRIVATE ${GMP_INCLUDE_DIR})
 target_link_libraries(solution PRIVATE ${GMP_LIBRARY})
+
+# A local benchmark driver, beside the answer rather than instead of it.
+#
+# snp/snp_bench.cu links the same engine as `solution`, through the same
+# src/cuda/swi_engine_lib.cpp, so timing it measures the submitted kernels and
+# not a second copy of them. What it adds is the part the platform's harness
+# cannot report: many cases in one process, an explicit barrier after every
+# interval, and an independent GMP reference to compare coefficients against.
+#
+# It is guarded on fherma.h so a regenerated tree degrades instead of failing:
+# if `fherma implementation init --update` rewrites this directory, the answer
+# still builds, and only the driver goes away until this block is re-applied.
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/fherma.h AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/snp)
+  add_executable(snp_bench
+    snp/snp_bench.cu
+    snp/point.cpp
+    snp/solve_api.cpp
+    snp/reference.cpp
+    ${SWI_ROOT}/src/cuda/swi_engine_lib.cpp)
+
+  target_include_directories(snp_bench PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/snp
+    ${SWI_ROOT}/include
+    ${SWI_ROOT}/src/cuda
+    ${GMP_INCLUDE_DIR})
+
+  target_link_libraries(snp_bench PRIVATE ${GMP_LIBRARY})
+
+  set_target_properties(snp_bench PROPERTIES
+    CUDA_ARCHITECTURES "${FHERMA_CUDA_ARCH_LIST}"
+    CUDA_SEPARABLE_COMPILATION ON)
+
+  # Deliberately not the platform's flags. A driver built with its own -O level
+  # and -lineinfo cannot be mistaken for a measured submission.
+  target_compile_options(snp_bench PRIVATE
+    $<$<COMPILE_LANGUAGE:CXX>:-O3>
+    $<$<COMPILE_LANGUAGE:CUDA>:-O3;-lineinfo>)
+
+  message(STATUS "snp_bench: local benchmark driver enabled")
+endif()

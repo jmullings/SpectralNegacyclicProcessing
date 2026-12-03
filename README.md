@@ -710,6 +710,67 @@ nvcc -O3 -arch=sm_${CCAP} --ptxas-options=-v -lineinfo \
 
 ---
 
+### Measuring the FHERMA answer locally
+
+The submitted answer to `polynomial-multiplication/negacyclic-batched@1.0.0`
+is `fherma/solve.cu` over the engine in `src/cuda/swi_ntt32.cu`. The platform's
+harness times **one call per case in a process it starts and discards**, so it
+reports each case and nothing across cases or points. `fherma/snp/snp_bench.cu`
+closes that gap and nothing else: it reads the same bundles, calls the same
+engine through the same `src/cuda/swi_engine_lib.cpp`, and clocks the same
+boundaries.
+
+```bash
+cmake -S fherma -B fherma/build -DCMAKE_BUILD_TYPE=Release
+cmake --build fherma/build -j --target snp_bench
+```
+
+Reference driver, one point, verified against GMP:
+
+```bash
+python3 scripts/make_test_point.py /tmp/pt --B 2 --N 8 --W 64 --cases 3
+./fherma/build/snp_bench /tmp/pt --reference --json /tmp/pt/bench.json
+```
+
+Two intervals are reported, and the difference matters:
+
+| Interval | Bounds | Meaning |
+| --- | --- | --- |
+| `run` | queue `swi_engine_run` → barrier | the multiplication alone — what the platform scores |
+| `end_to_end` | after `h2d` → after `d2h` | what a caller actually pays |
+
+**The barrier is not optional.** `swi_engine_run` queues and returns; the
+platform's `settle()` stops the clock, not the next call. A driver that timed
+`swi_engine_run` without a following synchronisation would be timing the
+queueing. `snp_sync` supplies that barrier.
+
+`--reference` compares every coefficient against `fherma/snp/reference.cpp`, an
+independent schoolbook negacyclic convolution on GMP that shares no code with the
+kernels, and exits non-zero on any disagreement. It is $O(BN^2)$: use it on small
+points, not on `B128-N65536-W1747`.
+
+Sweep several points in one run:
+
+```bash
+python3 scripts/sweep_bench.py --bench fherma/build/snp_bench \
+    --points B1-N1024-W32 B16-N4096-W128 B128-N65536-W1747 \
+    --seeds 3 --reference-small -o /tmp/sweep.json
+```
+
+Three caveats, stated plainly:
+
+- **A local timing is not a measured one.** The driver builds with its own `-O3`
+  and `-lineinfo`, deliberately not the platform's flags, so its numbers cannot
+  be mistaken for standings.
+- **`--seeds` above the bundle's case count is refused**, not silently clamped.
+  `B128-N65536-W1747` is capped at 3 seeds by the specification; three cases
+  support a mean and a sample deviation, and no more.
+- **This has never run on a GPU here.** The engine has no CPU fallback, so every
+  number it prints requires real CUDA hardware. Locally it stops at the driver
+  check in `src/cuda/swi_ntt32.cu`.
+
+---
+
 ### Google Colab Workflow
 
 For automated deployment on cloud GPUs:
