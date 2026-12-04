@@ -1,18 +1,22 @@
 ================================================================================
-FHERMA — NEW IMPLEMENTATION SUBMISSION FIELDS
+FHERMA — IMPLEMENTATION SUBMISSION FIELDS
 Challenge: Build the Fastest GPU-Accelerated Polynomial Multiplication with cuPQC
-Specification: negacyclic@1.0.0
-Generator: Jason Mullings (jason-mullings) / BetaPrecision.com
-Prepared: 2026-12-03
+Specification: polynomial-multiplication/negacyclic-batched@1.0.0
+Generator: Jason Mullings (jason-mullings-2) / BetaPrecision.com
+Updated: 2026-12-04
 ================================================================================
 
 HOW TO USE THIS FILE
-Each numbered section below maps to one section of the fherma.io "New
-implementation" form, in the order the form displays them. Paste the value.
-Where a value is a choice, the chosen option is marked [X].
+Each numbered section maps to one section of the fherma.io "New implementation"
+form. Paste the value. Where a value is a choice, the chosen option is [X].
 
-The side panel lists "4 TO FIX" — a name, a slug, a harness language and a
-runtime image. Those four are resolved in sections 01, 05 and 06 below.
+READ THIS FIRST
+The packaging is aligned: the project builds in the challenge image without GMP,
+the harness matches the pinned generator output, and a local bundle is checked
+in under bundle/. The CUDA arithmetic is NOT aligned: static review found four
+faults in the setup/CRT stage (see section 08), and the engine has never run on
+a device. Do not publish this as a measured implementation until those are fixed
+and a GPU run passes the platform's bundle.
 
 --------------------------------------------------------------------------------
 01 — IDENTITY
@@ -25,25 +29,14 @@ NTT for Blackwell, warp-level radix-4
 Slug
 ----
 ntt-blackwell-warp-radix4
-(Derived from the name by the form. If it does not auto-derive, enter this.)
 
 Specification
 -------------
-negacyclic@1.0.0  [X] selected
-"Negacyclic Polynomial Multiplication over Wide Integers · published"
+polynomial-multiplication/negacyclic-batched@1.0.0  [X]
 
-  NOTE — the form's selected spec is negacyclic@1.0.0 (single product,
-  tensor<N x L x u32>). The BATCHED spec is negacyclic-batched@1.0.0
-  (tensor<B x N x L x u32>). This submission carries certified results for
-  BOTH. The coverage block in section 03 covers B = 1 and B = 128 under a
-  spec whose signature has no B dimension, so:
-
-  RECOMMENDED: switch the specification to negacyclic-batched@1.0.0 before
-  saving. It is the spec the challenge names (B = 128 benchmark point), it
-  admits B = 1 as a special case ("At B = 1 the layout is the single-product
-  layout"), and both certified blocks below are admissible under it. Staying on
-  negacyclic@1.0.0 forces you to drop the B = 128 block, which is the one the
-  leaderboard actually ranks.
+  The batched specification is the one the challenge ranks. The single-product
+  specification negacyclic@1.0.0 is a different point and a different result;
+  do not select it for this submission.
 
 Approach
 --------
@@ -57,28 +50,22 @@ workloads it serves; the implementation itself is scheme-agnostic.)
 
 Library
 -------
-OpenFHE  [X]
-  CAVEAT — this is the weakest field in the form. The engine is a standalone
-  CUDA implementation. It does not link, include or call OpenFHE. The only
-  external dependency is GMP (host-side modulus and root derivation).
-  Either leave Library unset if the form allows it, or keep OpenFHE only if
-  you can state the integration honestly. Do not imply a dependency that does
-  not exist.
+none  [X]
+  The engine is standalone. It does not link, include or call OpenFHE, and it
+  does not use cuPQC. The only build dependencies are nvcc and a C++17 host
+  compiler. Leaving "OpenFHE" here, as an earlier draft did, claims a
+  dependency that does not exist.
 
 Licence
 -------
 Apache-2.0
 (Source is Apache-2.0. NOTICE carries a commercial-use subclause for
-organisations above a stated revenue threshold — see LICENSE / NOTICE in the
-repository. If the form treats "Licence" as "how others may use the work", the
-subclause should be visible to the reader; link the LICENSE file in the
-write-up if there is no field for it.)
+organisations above a stated revenue threshold — see LICENSE / NOTICE.)
 
 Tags
 ----
-NTT, radix-4, Blackwell, CUDA, warp-level, negacyclic, wide-integer arithmetic, RNS, batching, GPU optimisation
-(Tags describe the implementation, never performance claims. Non-cryptographic
-approach, so drop any crypto-sounding tag if the form objects.)
+NTT, radix-4, Blackwell, CUDA, warp-level, negacyclic, wide-integer arithmetic,
+RNS, batching, GPU optimisation
 
 --------------------------------------------------------------------------------
 02 — DESCRIPTION
@@ -86,217 +73,83 @@ approach, so drop any crypto-sounding tag if the form objects.)
 
 Summary (200-char limit)
 ------------------------
-Warp-level radix-4 transform, tuned for Blackwell
-
-  — or the fuller version, 164 characters: —
-
-Blackwell-optimised batched negacyclic polynomial multiplication using a warp-level radix-4 NTT, with wide-integer coefficient arithmetic and GPU-resident execution
+Blackwell-optimised batched negacyclic polynomial multiplication using a
+warp-level radix-4 NTT, with wide-integer coefficient arithmetic and
+GPU-resident execution
 
 Write-up
 --------
-Paste the full Markdown write-up. Recommended source:
-docs/paper/  (PDF is published; the LaTeX source is not distributed).
-
-Suggested opening (matches section 04 artifacts — the paper):
-
-  Spectral Negacyclic Processing: a Blackwell warp-level radix-4 NTT for
-  batched negacyclic polynomial multiplication over Z_q[X]/(X^N+1).
-
-  For each batch element j the kernel computes c_j(X) = a_j(X)b_j(X) mod
-  (X^N + 1, q), with N a power of two and q ≡ 1 (mod 2N). A primitive 2N-th
-  root psi defines omega = psi^2, giving the negacyclic transform
-  A_k = sum_j a_j psi^j omega^(jk) mod q. Pointwise multiplication, inverse
-  transform and inverse twist recover the exact canonical coefficients.
-
-  Coefficients are stored as L = ceil(W/32) little-endian 32-bit limbs. The
-  arithmetic preserves the full coefficient range and performs exact modular
-  reduction; any internal representation reconstructs the exact result.
-
-  Correctness is established by an independent reference against nine gates
-  (limb interpretation, modulus and root derivation, forward transforms,
-  pointwise product, inverse transforms, negacyclic reduction, wide-coefficient
-  reconstruction, exact equality, and output layout). Results are published as
-  RFC 6962 Merkle-rooted provenance certificates.
-
-Mathematics is entered with $...$ and $$...$$.
+Paste the Markdown write-up from docs/paper/ (the PDF is published; the LaTeX
+source is not distributed). The opening in the earlier draft is still accurate
+for the algorithm; the claims about verification must be read against section
+08 — the certificates are the Rust reference engine's, not the CUDA path's.
 
 --------------------------------------------------------------------------------
-03 — COVERAGE         <<< the section that unblocks publishing >>>
+03 — COVERAGE
 --------------------------------------------------------------------------------
 
-Each block fixes every parameter. A point is covered if any block admits it.
+Claim exactly the ranked point:
 
-BLOCK 1 — the benchmark point (this is the one the leaderboard ranks)
+  B : u32 · interval · from 128   · to 128
   N : u32 · interval · from 65536 · to 65536
   W : u32 · interval · from 1747  · to 1747
 
-BLOCK 2 — the second certified N, same widths
-  N : u32 · interval · from 32768 · to 32768
-  W : u32 · interval · from 868   · to 1747
+Why only this block:
+  - The platform judges a point only inside the claimed region, and a coverage
+    claim is a promise it will falsify in public.
+  - The engine accepts a wider envelope (B 1..256, N 64..65536, W 32..2048,
+    enforced by swi_ctx_init), but the CUDA path has never executed, so no
+    wider point has been shown to work.
+  - The Rust reference certificates cover B = 1, 16, 128 at N = 65536 and
+    W = 1747, and other (N, W) pairs. They are evidence for the algorithm, not
+    for this CUDA implementation. Do not widen the claim on their strength.
 
-BLOCK 3 — the small-ring certificate
-  N : u32 · interval · from 128   · to 128
-  W : u32 · interval · from 868   · to 1747
-
-  COVERAGE IS SET FROM CERTIFICATES, NOT FROM AMBITION.
-  The only negacyclic points actually certified are:
-
-    N = 128    W = 868    B = 1
-    N = 128    W = 1747   B = 1
-    N = 32768  W = 868    B = 1
-    N = 65536  W = 1747   B = 1 / 16 / 128
-
-  Three intervals above admit exactly that set and nothing more. Do not write
-  "N 64 to 65536, W 64 to 1747" — nothing between these points has been
-  measured, and an over-broad claim is the one thing a runner will falsify in
-  public. If you later certify intermediate points, widen the intervals then.
-
-  NOTE ON BLOCKS 1 AND 2 — under negacyclic-batched@1.0.0 a single block of
-  N = 65536, W = 1747 already admits B = 1 and B = 128, because B is the free
-  dimension. Blocks 1-3 above are still needed to cover the different N values,
-  since a point is covered only if SOME block admits it.
-  Under negacyclic@1.0.0 there is no B at all: keep the three blocks as
-  written, but you lose the B = 128 claim, which is the ranked one.
-
-REFERENCE — the negacyclic-batched@1.0.0 kernel signature
----------------------------------------------------------
-Paste-ready copy of the specification this submission targets. The contract
-is fixed by FHERMA; it is not editable. Recorded here so the coverage blocks
-above can be checked against the real parameter list.
-
-spec negacyclic-batched 1.0.0 "B independent negacyclic products in one call" {
-    kernel polymul<
-        // B — number of independent products. Pairs share nothing; order,
-        //     chunking and overlap are the solution's choice. B = 1 is the
-        //     single-product layout.
-        B: u32,
-
-        // N — ring dimension and NTT length. A power of two.
-        N: u32,
-
-        // W — coefficient width in BITS: q < 2^W. Any integer; need not be a
-        //     multiple of 32.
-        W: u32,
-
-        // L — 32-bit limbs per coefficient. Derived: L = ceil(W / 32).
-        L: u32 = (W + 31) / 32,
-
-        // q — largest prime below 2^W with q ≡ 1 (mod 2N), which is what makes
-        //     a length-N negacyclic NTT exist over q. Resolved once per point
-        //     and handed to the solution at setup, not per call. One modulus
-        //     for the whole batch.
-        q: tensor<L x u32> (N, W),
-    >(
-        // a, b — operands as COEFFICIENTS, not in NTT / evaluation form. B
-        //        polynomials each, N coefficients each, coefficient i an
-        //        integer in [0, q) stored as L little-endian u32 limbs. Pair j
-        //        is a[j], b[j]; B is the outer dimension, so one pair's
-        //        coefficients are contiguous.
-        %a: tensor<B x N x L x u32>,
-        %b: tensor<B x N x L x u32>,
-
-    //  c — c[j] = a[j]·b[j] reduced in Z_q[X]/(X^N + 1), same layout.
-    ) -> %c: tensor<B x N x L x u32>
-}
-
-EVIDENCE for the benchmark point — already certified, exact, on disk
--------------------------------------------------------------------
-Source: certificates/negacyclic_swi_certificate_b128.json
-Certificate: CERT-NEGA-20261203-150AC110
-  block  BATCHED_Z_Q · N 65536 · W 1747 · L 55 · B 128
-         SWI 12259.752 ms  vs baseline 70835.701 ms  =  5.778x   wins: True
-  block  NEGACYCLIC_Z_Q · N 65536 · W 1747 · B 1
-         SWI 90.879 ms  vs baseline 555.530 ms  =  6.113x   wins: True
-  total_proven_blocks 8 · all_validation_gates_passed True
-  max_speedup_vs_baseline 54.117 · all_blocks_won_vs_baseline False
-  (54.117 is a FIELD_ALGEBRA_BASIS block at N=9, W=64, B=1024 — a small-ring
-   algebra check, not comparable to the benchmark point. The False flag comes
-   from a DIFFERENT family: two COMPLEX_FFT_RING blocks lose to their baseline
-   (N=128 W=64 at 0.537x, N=4096 W=64 at 0.071x). Neither is a negacyclic
-   block; do not quote 54.117 as a headline, and be ready to explain the two
-   losses if asked.)
-
-  QUOTE FROM MEDIANS IN NANOSECONDS, NOT FROM *_ms.
-  The stored *_ms fields are rounded to 3 decimals, which is harmless at the
-  benchmark point but distorts microsecond-scale blocks. Every ratio in these
-  certificates is baseline_median_ns / swi_median_ns. For example the N=9
-  block reads swi_ms 0.004 and baseline_ms 0.201, whose ratio is 50.25 — but
-  the medians are 3,708 ns and 200,667 ns, giving 54.117. All 45 blocks across
-  all six certificates reconcile exactly from the nanosecond medians; five
-  appear to disagree only if you divide the rounded millisecond fields.
-
-Source: certificates/negacyclic_swi_certificate_b16.json
-Certificate: CERT-NEGA-20261203-3826854C
-  block  NEGACYCLIC_Z_Q · N 65536 · W 1747 · B 1   ->  6.552x
-         (SWI 85.891 ms vs baseline 562.787 ms)
-  block  BATCHED_Z_Q    · N 65536 · W 1747 · B 16  ->  6.191x
-         (SWI 1469.969 ms vs baseline 9101.151 ms)
-  total_proven_blocks 5 · all_validation_gates_passed True
-  all_blocks_won_vs_baseline True
-
-  B = 1 DIFFERS BETWEEN THE TWO CERTIFICATES — STATE WHICH ONE YOU QUOTE.
-  b128 cert: 90.879 ms vs 555.530 ms = 6.113x
-  b16  cert: 85.891 ms vs 562.787 ms = 6.552x
-  Both are exact and both won. The baseline moved (555.5 -> 562.8 ms) because
-  the machine differed; the SWI time moved too (90.9 -> 85.9 ms). This is
-  ordinary run-to-run and device variation, not an inconsistency — but a
-  reader comparing the two files will notice, so name the certificate.
-
-Honest framing: 4x to 6.5x across the certified points, exact at every one.
-The 54.1x figure belongs to a small-ring algebra block and is not comparable
-to the benchmark point.
+Widen the block only after a GPU run passes the platform's bundle at the new
+point.
 
 --------------------------------------------------------------------------------
 04 — ARTIFACTS
 --------------------------------------------------------------------------------
 
-Publishing needs a coverage claim (section 03). Measuring needs an image
-(section 06). A paper alone publishes but is never measured.
-
 [ ] + paper
     docs/paper/  (PDF). Spectral Negacyclic Processing.
-    This is the artifact that publishes the submission.
+    DOI: https://doi.org/10.5281/zenodo.24777908
 
-[ ] + repository
+[X] + repository
     https://github.com/jmullings/SpectralNegacyclicProcessing  (public)
-    Contains the engine, the certificates, the charts and the pre-built
-    fherma/ facade whose fherma.h, main.cpp and fherma.toml are byte-identical
-    to `fherma implementation init` output for this spec (fingerprint
-    sha256:636ea998c3674e1c).
+    Commit: <set this to the commit that contains the aligned fherma/ tree>
+    Path:   fherma
 
-[ ] + source bundle
+    The `path` field is the project directory inside the repository, not a URL
+    to a file. It must be "fherma" — the directory holding fherma.toml,
+    CMakeLists.txt and solve.cu. An earlier form entry put a GitHub blob URL
+    here, which the runner cannot use as a build directory.
+
+[X] + source bundle
     Same repository. Entry point fherma/solve.cu implementing fherma_init /
     fherma_run / fherma_free plus the optional device hooks fherma_h2d,
     fherma_d2h and fherma_metrics.
 
 [ ] + container image
-    NOT AVAILABLE. No image has been built or published. Leave unticked.
-
-WHAT "Will not be measured" MEANS HERE
-The paper and repository make this a complete, citable submission. Without an
-image it never appears on the leaderboard — it is ranked only once a runner can
-take it. That is an acceptable choice, not a failure, but it should be a
-deliberate one.
+    Leave unticked. ghcr.io/jmullings/spectral-negacyclic:buildcheck is a
+    compile check, not a runner image, and the challenge image is fherma/cupqc.
+    Listing it as a container-image artifact claims an executable artifact it
+    is not.
 
 --------------------------------------------------------------------------------
 05 — WHAT IT NEEDS  /  THE MACHINE
 --------------------------------------------------------------------------------
 
-avx2          [ ]
-avx512f       [ ]
-avx512vl      [ ]
+avx2          [ ]        gpu           [X]
+avx512f       [ ]        cuda          [X]
+avx512vl      [ ]        rocm          [ ]
 avx512ifma    [ ]
 aes           [ ]
 sha           [ ]
 neon          [ ]
-gpu           [X]
-cuda          [X]
-rocm          [ ]
 
-  Note: the code path in fherma/CMakeLists.txt defaults to sm_89 (L40S) and
-  accepts -DFHERMA_CUDA_ARCH=sm_90 (or sm_100 for Blackwell) at build time.
-  Declaring `cuda` puts this against other GPU implementations — which is the
-  correct comparison.
+Declaring gpu and cuda puts this against other GPU implementations, which is
+the correct comparison.
 
 --------------------------------------------------------------------------------
 06 — WHAT IT NEEDS  /  IN THE IMAGE
@@ -305,51 +158,49 @@ rocm          [ ]
 openfhe     [ ]        cuda-toolkit [X]        rust  [ ]
 seal        [ ]        python       [ ]        go    [ ]
 lattigo     [ ]        gcc          [X]        ntl   [ ]
-heaan       [ ]        clang        [ ]        gmp   [X]
-tfhe        [ ]
-concrete    [ ]
+heaan       [ ]        clang        [ ]        gmp   [ ]
+tfhe       [ ]        concrete     [ ]
 
-  gcc and gmp are both required: the engine derives the modulus and a
-  guaranteed-primitive 2N-th root on the host via GMP, and the build fails
-  without both libgmp and its header.
+  gmp is NOT required. The setup arithmetic uses include/swi_bigint.h, and
+  src/cuda/swi_engine_lib.cpp sets SWI_LIBRARY_ONLY so the GMP-only benchmark
+  and reference code is not compiled. This matters: the fherma/cupqc image is
+  CUDA 12.8 plus build-essential and does not carry libgmp-dev. Declaring gmp
+  would also stop the platform matching the cupqc runner.
+
+  python is NOT required for the solution. The bundle is Python, but it runs in
+  the bundle's own container, not the solution's.
 
 --------------------------------------------------------------------------------
 06b — HOW MUCH, AT LEAST
 --------------------------------------------------------------------------------
 
-memory      : 8 GB     (host; raise if a run is measured holding more)
-cores       : 4        (threads it will actually use)
+memory      : 16 GB    (host; the harness holds a, b and c at the ranked point)
+cores       : 8
 GPU memory  : 24 GB    (device; sized for the B = 128 point)
 
-  These are minimums, not pins. Filling them too tightly causes the platform
-  to decline matching a runner.
+These are minimums, not pins. Filling them too tightly causes the platform to
+decline matching a runner.
 
 --------------------------------------------------------------------------------
-06c — HARNESS LANGUAGE        <<< fix #3 of 4 >>>
+06c — HARNESS LANGUAGE
 --------------------------------------------------------------------------------
 
 Harness language:  cpp   [X]
 
-  The generated harness for this spec, if you need to regenerate it:
-
-    fherma implementation init polynomial-multiplication/negacyclic-batched@1.0.0 \
-        --lang cpp
-
-  The form accepts a .cu entry point for cpp harnesses. Our fherma/ directory
-  already holds a matching, unmodified generated harness.
+The platform overwrites main.cpp and fherma.h with its own pinned copies and
+builds with the repository's CMakeLists.txt. The checked-in copies are
+byte-identical to `fherma implementation init --lang cpp --cuda` output for this
+specification (fingerprint sha256:636ea998c3674e1c).
 
 --------------------------------------------------------------------------------
-06d — RUNTIME IMAGE             <<< fix #4 of 4 >>>
+06d — RUNTIME IMAGE
 --------------------------------------------------------------------------------
 
-Runtime image:  the CUDA / cuPQC image   [X]
+Runtime image:  cupqc   [X]
 
-  Must provide nvcc targeting sm_75..sm_100 plus libgmp-dev. The C++ image
-  will not build this. Verify the exact image tag against the fherma.io
-  runtime-image list before saving — do not guess a tag.
-
-  Rejection to avoid: the plain Python image. This implementation has no
-  Python path.
+fherma/cupqc is CUDA 12.8 + cuPQC SDK 0.6.0. The engine does not use cuPQC, but
+the image supplies nvcc, CMake and build-essential, which is all the build
+needs. It does not supply GMP, which is why the build no longer depends on it.
 
 --------------------------------------------------------------------------------
 07 — OPTIONAL
@@ -357,9 +208,7 @@ Runtime image:  the CUDA / cuPQC image   [X]
 
 Adapter
 -------
-None.
-  Our fherma_run matches the generated interface exactly; no shim is needed.
-  (An adapter is measured for its own time, so an unnecessary one is pure cost.)
+None. fherma_run matches the generated interface exactly.
 
 Dependencies
 ------------
@@ -367,52 +216,61 @@ None. Standalone implementation; no other FHERMA kernel is built on.
 
 State
 -----
-draft  ->  publish once section 03 coverage is set
+draft. Do not publish as a measured implementation until section 08 is cleared.
 
 Visibility
 ----------
-public
+public (after the arithmetic is fixed)
 
 --------------------------------------------------------------------------------
-MECHANICS — WHAT ACTUALLY HAPPENS ON "SAVE"
+08 — WHAT IS *NOT* READY — READ BEFORE PUBLISHING
 --------------------------------------------------------------------------------
 
-1. "Save draft" writes the form. "Publish" requires a coverage claim (03).
-2. Measurability is separate: without an image in 04, the implementation
-   publishes as a paper-backed artifact and is NOT ranked.
-3. Runner match: the banner may say "No runners exist yet". If so, nothing is
-   ranked regardless of what you submit here.
-4. Independent of this form, the CLI path exists — VERIFIED in fherma 0.3.1:
-     fherma implementation init      scaffold the answering side
-     fherma implementation check     validate a REFERENCE IMPLEMENTATION's
-                                     harness manifest (not a solution's)
-     fherma implementation run       execute a solution through a bundle, here
-   All three are present in the installed 0.3.1 and none uploads anything.
-   Note the asymmetry: `check` validates reference-implementation manifests,
-   so it is NOT the pre-flight for this submission form. `run` is local-only.
-   The web form remains the only route for a solution.
+(a) The CUDA setup/CRT stage is not correct as written.
+    Static review of src/cuda/swi_ntt32.cu found four independent faults:
 
---------------------------------------------------------------------------------
-WHAT IS *NOT* READY — READ BEFORE PUBLISHING
---------------------------------------------------------------------------------
+      1. encode_rns_kernel multiplies every coefficient by the same psi; the
+         negacyclic twist needs psi^j. The table is filled with psi << 32 (the
+         Montgomery image of psi) where the transform's Montgomery bookkeeping
+         needs psi^j * 2^64.
 
-(a) The test bundle for this spec is an empty skeleton.
-    `fherma testing init polynomial-multiplication/negacyclic-batched@1.0.0`
-    downloads generate.py, oracle.py, verify.py and derived.py, and every one
-    of them raises NotImplementedError. The manifest's acceptance block is
-    commented out. There is no way to generate a case, compute an expected
-    answer, or judge a result against the platform's own bundle.
+      2. The M~_r export in swi_tabulate read one 32-bit word per 16-bit
+         half-limb, so the upper half of every constant was zero. Fixed in this
+         tree; the half-limb split now matches the P~ path and the kernel.
 
-(b) The CUDA kernel has never been built on this machine.
-    macOS/arm64, no nvcc, no NVIDIA GPU. The certified numbers in the
-    certificates come from the existing benchmark runs recorded there — they
-    are real and Merkle-rooted, but they were not produced by a fresh build of
-    fherma/solve.cu against the FHERMA harness.
+      3. P~ is P mod 2^50, but the accumulator is scaled by 2^16 and needs
+         2^16 * (P mod q). At W = 1747, 2^16 * (P mod q) is 1763 bits against a
+         1760-bit half-limb plane, so the scaling itself does not fit. The same
+         2^16 on M~_r is also 1763 bits, so to_limbs drops its top three bits.
 
-(c) No container image exists. See 04.
+      4. crt_prep_kernel casts t64 * mt[h] — a 47-bit product — to int32_t,
+         dropping its high bits, and the per-half-limb bias varies with h
+         (1 + (h << 22)), which is not a constant offset.
 
-Publishing the paper-backed artifact is honest and defensible on the evidence
-above. Claiming a measured leaderboard position is not, until (a) and (b) are
-cleared on a Linux/CUDA host.
+    These are arithmetic faults, not packaging faults. The build and harness
+    alignment is complete; the answer is not yet right.
+
+(b) The CUDA path has never been built or run.
+    macOS/arm64, no nvcc, no NVIDIA GPU. The certificates in certificates/ come
+    from the Rust reference engine; they are real and Merkle-rooted, but they
+    are not a measurement of fherma/solve.cu.
+
+(c) No FHERMA run exists.
+    The platform has never measured this implementation. There is no
+    leaderboard position, and none should be claimed.
+
+(d) The local bundle is the platform's, but it is not a GPU.
+    bundle/ carries the platform's own generate.py and oracle.py, so a local
+    `fherma implementation run` uses the same cases and expected answers as the
+    runner. It still needs nvcc and a CUDA device to build and execute
+    solution.
+
+WHAT TO DO NEXT, IN ORDER
+  1. Port the kernels to a CPU harness and drive it against a schoolbook
+     reference at a small point (N = 8 or 16, W = 64). Fix the four faults
+     above until it passes.
+  2. Build the CUDA target in fherma/cupqc on a GPU host and run the platform's
+     bundle at a small point, then at B = 128, N = 65536, W = 1747.
+  3. Only then set the repository commit, publish, and press Benchmark.
 
 ================================================================================

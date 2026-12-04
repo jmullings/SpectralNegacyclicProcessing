@@ -763,32 +763,29 @@ engine through the same `src/cuda/swi_engine_lib.cpp`, and clocks the same
 boundaries.
 
 ```bash
-cmake -S fherma -B fherma/build -DCMAKE_BUILD_TYPE=Release
+cmake -S fherma -B fherma/build -DCMAKE_BUILD_TYPE=Release -DFHERMA_BUILD_BENCH=ON
 cmake --build fherma/build -j --target snp_bench
 ```
 
-`snp_bench` is an ordinary target, not `EXCLUDE_FROM_ALL`, so the plain build the
-platform runs (`cmake --build build`) compiles it too. A break in `snp_bench.cu`
-therefore breaks the submission even though the harness never invokes it. Build the
-platform's own way before relying on the narrowed target:
+`snp_bench` is opt-in (`FHERMA_BUILD_BENCH=OFF` by default) and links GMP for its
+independent reference. The plain build the platform runs
+(`cmake -B build && cmake --build build`) therefore compiles only `solution`,
+which needs nvcc and a C++17 compiler and no GMP. Build the platform's own way
+before relying on the driver:
 
 ```bash
 cmake -S fherma -B fherma/build-plat -DCMAKE_BUILD_TYPE=Release && cmake --build fherma/build-plat -j
 ```
 
-**Architecture is selected with `FHERMA_CUDA_ARCH_LIST`, not `FHERMA_CUDA_ARCH`.**
-The latter is a legacy variable kept for compatibility and is read by nothing; passing
-`-DFHERMA_CUDA_ARCH=sm_100` configures without error and changes nothing. The list
-defaults to `"89-real;100-virtual"`, which is code for Ampere plus PTX for Blackwell:
+**Architecture is selected with `FHERMA_CUDA_ARCH`, which defaults to `native`.**
+The platform builds the solution on the machine that measures it, with the GPU
+visible, so `native` compiles for the card that will run it — an L40S (sm_89) or a
+Blackwell part (sm_120). A fixed `sm_89` with device LTO shipped no PTX and had no
+kernel to run on a newer card. Override on a build host without a GPU:
 
 ```bash
-cmake -S fherma -B build -DCMAKE_BUILD_TYPE=Release -DFHERMA_CUDA_ARCH_LIST="120-real;89-real"
+cmake -S fherma -B build -DCMAKE_BUILD_TYPE=Release -DFHERMA_CUDA_ARCH=sm_89
 ```
-
-`100-virtual` emits PTX that JITs forward to newer devices, so the default does reach
-`sm_120` &mdash; at JIT cost and without architecture-specific tuning. `90-real;100-real`
-is not valid in one build; each architecture needs its own `-real`/`-virtual` suffix,
-separated by `;`.
 
 Reference driver, one point, verified against GMP:
 
@@ -804,11 +801,11 @@ Two intervals are reported, and the difference matters:
 | `run` | queue `swi_engine_run` → barrier | the multiplication alone — what the platform scores |
 | `end_to_end` | after `h2d` → after `d2h` | what a caller actually pays |
 
-**The barrier is not optional.** `swi_engine_run` queues and returns; the
-platform's `settle()` stops the clock, not the next call. A driver that timed
-`swi_engine_run` without a following synchronisation would be timing the
-queueing. `snp_sync` supplies that barrier (in the driver; `solve.cu` gets it
-from the platform's harness, which settles after every call).
+**The barrier is not optional.** `swi_engine_run` ends with
+`cudaDeviceSynchronize()`, so the measured call returns only after its device
+work has finished — the challenge rule, and what keeps the work out of
+`fherma_d2h`'s clock. `snp_sync` supplies the same barrier in the local driver,
+so its `run` interval is measured on the same boundary.
 
 The `run` row is the scored one only because of where `solve.cu` puts the work.
 `fherma_run` calls `swi_engine_run` and nothing else; the copy up is in
@@ -820,6 +817,20 @@ would move the transfer into the score.
 independent schoolbook negacyclic convolution on GMP that shares no code with the
 kernels, and exits non-zero on any disagreement. It is $O(BN^2)$: use it on small
 points, not on `B128-N65536-W1747`.
+
+The platform's own bundle is checked in under [`bundle/`](bundle/): its
+`generate.py` and `oracle.py` are the platform's authored sources, so
+`fherma implementation run` uses the same cases and the same expected answers as
+the runner. From `fherma/`:
+
+```bash
+fherma implementation run --bundle ../bundle --point '{"B":1,"N":16,"W":64}' --seeds 0
+```
+
+The oracle is a pure-Python NTT, parallel across the batch. It is practical at
+small points on a CPU and slow at the ranked point, where the platform's own
+bundle is the judge. `fherma implementation run` still needs `nvcc` and a CUDA
+device to build and execute `solution`; the bundle alone does not supply one.
 
 Sweep several points in one run:
 
@@ -916,9 +927,9 @@ Scheme               : CKKS
 Library              : none  (standalone; does not link OpenFHE)
 Licence              : Apache-2.0  (complete grant: LICENSE + NOTICE, no field-of-use terms)
 Coverage status      : target-only
-Coverage block       : N in {128, 4096, 32768, 65536},
-                       W in {64, 868, 1747},
-                       B in {1, 16, 128}
+Coverage block       : B = 128, N = 65536, W = 1747
+                       (the ranked point; the engine accepts more,
+                        the submission claims only this)
 ```
 ```text
 Kernel specification : negacyclic-batched@1.0.0
@@ -929,9 +940,9 @@ Scheme               : CKKS
 Library              : none  (standalone; does not link OpenFHE)
 Licence              : Apache-2.0  (complete grant: LICENSE + NOTICE, no field-of-use terms)
 Coverage status      : target-only
-Coverage block       : N in {128, 4096, 32768, 65536},
-                       W in {64, 868, 1747},
-                       B in {1, 16, 128}
+Coverage block       : B = 128, N = 65536, W = 1747
+                       (the ranked point; the engine accepts more,
+                        the submission claims only this)
 ```
 
 ### Why coverage is scoped, not open
@@ -958,7 +969,9 @@ coverage and overstates the evidence on all three axes.
 | Required by FHERMA | Present | Note |
 | :-- | :-- | :-- |
 | Harness entry point | **Yes** | [`fherma/solve.cu`](fherma/solve.cu) implements `fherma_init` / `fherma_run` / `fherma_metrics` / `fherma_free` over the `tensor<B x N x L x u32>` interface, driving `swi_engine_create/h2d/run/d2h/destroy` in [`src/cuda/swi_ntt32.cu`](src/cuda/swi_ntt32.cu) |
-| `CMakeLists.txt` build | **Yes** | [`fherma/CMakeLists.txt`](fherma/CMakeLists.txt) declares the `solution` target |
+| `CMakeLists.txt` build | **Yes** | [`fherma/CMakeLists.txt`](fherma/CMakeLists.txt) declares the `solution` target; `FHERMA_CUDA_ARCH` defaults to `native`, and `snp_bench` is opt-in |
+| GMP-free submitted build | **Yes** | The setup arithmetic uses [`include/swi_bigint.h`](include/swi_bigint.h); `swi_engine_lib.cpp` sets `SWI_LIBRARY_ONLY`, so the benchmark driver and every GMP-only helper are not compiled. The `cupqc` image has no `libgmp-dev` |
+| Local testing bundle | **Yes** | [`bundle/`](bundle/) carries the platform's own `generate.py` and `oracle.py`, so `fherma implementation run` judges the same cases the runner does |
 | Container image | **No** | Not published; FHERMA builds the solution from `fherma/` |
 | Device-verified GPU timings | **No** | The harness compiles only where `nvcc` and a CUDA device exist, which the recording host lacked |
 | Coverage claim | Scoped | See above |
@@ -1013,6 +1026,28 @@ Items marked **[open]** are not yet satisfied.
   notebook's symbol gate passes1 and the source is syntax-checked against a
   stub CUDA runtime, but `src/cuda/swi_ntt32.cu` has never been through
   `nvcc` here and has never executed. No GPU timing is claimed.
+- **[open] The CUDA setup and CRT stage are not correct as written.** Static
+  review found four independent faults in `src/cuda/swi_ntt32.cu`, none of which
+  a device has ever had the chance to catch:
+  1. `encode_rns_kernel` multiplies every coefficient by the same `psi`; the
+     negacyclic twist needs `psi^j`. The table is filled with `psi << 32` (the
+     Montgomery image of `psi`) where the transform's Montgomery bookkeeping
+     needs `psi^j * 2^64`.
+  2. The `M~_r` export in `swi_tabulate` read one 32-bit word per 16-bit
+     half-limb, so the upper half of every constant was zero. Fixed here; the
+     half-limb split now matches the `P~` path and the kernel.
+  3. `P~` is `P mod 2^50`, but the accumulator is scaled by `2^16` and needs
+     `2^16 * (P mod q)`. At W = 1747, `2^16 * (P mod q)` is 1763 bits against a
+     1760-bit half-limb plane, so the scaling itself does not fit. The same
+     `2^16` on `M~_r` is also 1763 bits, so `to_limbs` drops its top three bits.
+  4. `crt_prep_kernel` casts `t64 * mt[h]` — a 47-bit product — to `int32_t`,
+     dropping its high bits, and the per-half-limb bias varies with `h`
+     (`1 + (h << 22)`), which is not a constant offset.
+
+  The engine must not be submitted as a measured implementation until a CPU
+  port of the kernels passes a schoolbook reference at a small point and a GPU
+  run passes the platform's bundle. The build and harness alignment in this
+  repository is complete; the arithmetic is not.
 - **[open] The baseline is not beaten on every block.** All six certificates carry
   `all_blocks_won_vs_baseline: false`. The `complex-fft-ring` blocks lose by 1.5x–8x
   in 4 of 4 runs. See [The win/loss split is structural](#the-winloss-split-is-structural).

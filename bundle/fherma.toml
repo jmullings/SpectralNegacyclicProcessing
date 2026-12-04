@@ -1,0 +1,7 @@
+kind = "testing"
+spec = "polynomial-multiplication/negacyclic-batched@1.0.0"
+fingerprint = "sha256:636ea998c3674e1c"
+
+# [accept]
+# seeds  = 100
+# passed = 80

@@ -69,9 +69,16 @@ configurable transform decomposition.
 status = "target-only"
 
 [[coverage.block]]
-B = { min = 1,  max = 256 }
-N = { min = 64, max = 65536 }
-W = { min = 32, max = 2048 }
+B = { min = 128, max = 128 }
+N = { min = 65536, max = 65536 }
+W = { min = 1747, max = 1747 }
+
+# The block above is what the submission claims on the platform: the ranked
+# point, and nothing else. The kernels accept a wider envelope (B 1..256,
+# N 64..65536, W 32..2048, enforced by swi_ctx_init), but a coverage claim is a
+# promise the platform will falsify in public, and the CUDA path has not been
+# executed on a device yet. Widen the block only after a GPU run passes the
+# platform's bundle.
 
 # ---------------------------------------------------------------------------
 # Artifacts
@@ -83,7 +90,11 @@ image      = false
 # The measurable artifact is fherma/ — a `kind = "solution"` package with its own
 # fherma.toml, CMakeLists.txt and solve.cu, which wraps the same CUDA engine
 # this repository benchmarks. It is built and run by the FHERMA pipeline; no
-# container image is published from here.
+# container image is published from here. The ghcr.io/...:buildcheck image is a
+# compile check, not a runner image, and is not the artifact.
+#
+# On the platform the repository artifact names the project directory, not a
+# file: location = <repo>, digest = <commit>, path = "fherma".
 
 [artifacts.source_bundle]
 path = "."
@@ -108,16 +119,19 @@ rocm = false
 
 [environment.image]
 # Toolchains required to build the measurable artifact from source: nvcc for the
-# CUDA translation unit, a C++17 host compiler for the driver, GMP for the
-# in-engine schoolbook reference.
+# CUDA translation unit and a C++17 host compiler. GMP is not required: the
+# setup arithmetic uses include/swi_bigint.h, because the FHERMA runner image
+# (fherma/cupqc) carries CUDA 12.8 and build-essential, not libgmp-dev. GMP is
+# still used by the local snp_bench reference and the standalone benchmark,
+# neither of which is the submitted target.
 cuda = true
 gcc  = true
-gmp  = true
+gmp  = false
 
 [environment.minimum]
-memory_gb     = 2
+memory_gb     = 16
 cores         = 1
-gpu_memory_gb = 4
+gpu_memory_gb = 24
 
 [environment.harness]
 # Satisfied: fherma/solve.cu implements fherma_init / fherma_h2d / fherma_run /

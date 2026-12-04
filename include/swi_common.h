@@ -20,7 +20,31 @@
 #include <string>
 #include <vector>
 
+// GMP is a development-machine convenience: the standalone benchmark and the
+// CPU tests use it as an independent reference. The submitted solution must
+// build without it — the FHERMA runner image (fherma/cupqc) carries CUDA and
+// build-essential, not libgmp-dev — so it is detected rather than required,
+// and SWI_LIBRARY_ONLY (set by swi_engine_lib.cpp) excludes every helper that
+// needs it. The setup path itself uses swi_bigint.h and never touches GMP.
+#if !defined(SWI_USE_GMP)
+#if !defined(SWI_NO_GMP) && defined(__has_include)
+#if __has_include(<gmp.h>)
+#define SWI_USE_GMP 1
+#endif
+#endif
+#endif
+#ifndef SWI_USE_GMP
+#define SWI_USE_GMP 0
+#endif
+
+#if SWI_USE_GMP && !defined(SWI_LIBRARY_ONLY)
+#define SWI_GMP_HELPERS 1
 #include <gmp.h>
+#else
+#define SWI_GMP_HELPERS 0
+#endif
+
+#include "swi_bigint.h"
 
 #if !defined(SWI_HOST_ONLY) && defined(__CUDACC__)
 #include <cuda_runtime.h>
@@ -60,6 +84,7 @@
 // ---------------------------------------------------------------------------
 // MpzBox — RAII mpz_t
 // ---------------------------------------------------------------------------
+#if SWI_GMP_HELPERS
 struct MpzBox {
     mpz_t v;
     MpzBox() { mpz_init(v); }
@@ -71,6 +96,7 @@ struct MpzBox {
         return *this;
     }
 };
+#endif  // SWI_GMP_HELPERS
 
 // ---------------------------------------------------------------------------
 // SHAKE256 — deterministic, platform-independent sampling
@@ -151,6 +177,7 @@ static inline std::vector<uint8_t> shake256(const std::string& msg,
     return out;
 }
 
+#if SWI_GMP_HELPERS
 // ---------------------------------------------------------------------------
 // find_negacyclic_prime_gmp
 //   q = the largest prime below 2^W with q = 1 (mod 2N). Mirrors the
@@ -233,6 +260,7 @@ static bool find_primitive_2n_root_gmp(mpz_t zeta_out, const mpz_t q, int N) {
     }
     return false;
 }
+#endif  // SWI_GMP_HELPERS
 
 // ---------------------------------------------------------------------------
 // Limb helpers — coefficients are little-endian u32 limbs, L per coefficient.
@@ -244,6 +272,7 @@ static inline uint32_t swi_top_limb_mask(int W) {
     return (rem_bits == 0) ? 0xFFFFFFFFU : ((1U << rem_bits) - 1U);
 }
 
+#if SWI_GMP_HELPERS
 static inline void swi_import_limbs(mpz_t out, const uint32_t* limbs, int L) {
     mpz_import(out, (size_t)L, -1, 4, -1, 0, limbs);
 }
@@ -256,7 +285,9 @@ static inline void swi_export_limbs(uint32_t* limbs, int L, const mpz_t in) {
     // an in-range value so `count <= L` always holds here.
     (void)count;
 }
+#endif  // SWI_GMP_HELPERS
 
+#if SWI_GMP_HELPERS
 // ---------------------------------------------------------------------------
 // sample_det_uniform_limbs — deterministic operands in [0, q)
 // ---------------------------------------------------------------------------
@@ -296,7 +327,9 @@ static std::vector<uint32_t> sample_det_uniform_limbs(int N, int W,
     }
     return out;
 }
+#endif  // SWI_GMP_HELPERS
 
+#if SWI_GMP_HELPERS
 // ---------------------------------------------------------------------------
 // verify_8_random_roots_gmp — 8-point evaluation cross-check of c = a*b.
 //   Samples 8 deterministic points z and checks c(z) == a(z)*b(z) mod q.
@@ -361,7 +394,9 @@ static bool verify_8_random_roots_gmp(const uint32_t* a, const uint32_t* b,
     }
     return true;
 }
+#endif  // SWI_GMP_HELPERS
 
+#if SWI_GMP_HELPERS
 // ---------------------------------------------------------------------------
 // shift_negacyclic — exact reference for  c(X) = a(X) * X^s  mod (X^N+1, q).
 //   X^N = -1, so for each i the term a_i * X^(i+s) wraps to -a_i * X^(i+s-N)
@@ -387,6 +422,7 @@ static void shift_negacyclic(std::vector<uint32_t>& out,
         swi_export_limbs(out.data() + (size_t)idx * (size_t)L, L, v.v);
     }
 }
+#endif  // SWI_GMP_HELPERS
 
 // ---------------------------------------------------------------------------
 // Small helpers for 64-bit moduli

@@ -577,9 +577,6 @@ static bool choose_rns_primes(const std::vector<uint32_t>& q_words, int N, int W
     return ge(prod, bound);
 }
 
-// mpz scratch for a u32 constant, so the inverse can be taken mod p directly.
-static inline void set_mpz_u32(mpz_t z, uint32_t v) { mpz_set_ui(z, (unsigned long)v); }
-
 // Tabulate every constant that depends only on (N, W, q, primes) and upload it.
 // Everything here is setup-only: none of it is inside the measured operation.
 static bool swi_tabulate(Ctx& ctx, const uint32_t* q_limbs) {
@@ -591,13 +588,15 @@ static bool swi_tabulate(Ctx& ctx, const uint32_t* q_limbs) {
     CUDA_CHK(cudaMemcpy(primes.data(), ctx.d_primes, K * sizeof(uint32_t),
                         cudaMemcpyDeviceToHost));
 
-    MpzBox q;  swi_import_limbs(q.v, q_limbs, L);
-    MpzBox P;  mpz_set_ui(P.v, 1);
-    MpzBox Pm; mpz_set_ui(Pm.v, 1);          // P mod 2^50, tracked as P grows
+    // The setup arithmetic is the one place the engine needs integers wider
+    // than a word. swi_bigint.h provides exactly the operations below, so the
+    // submitted target builds without GMP (the runner image has none).
+    const swi::big q = swi::from_limbs(q_limbs, L);
+    swi::big P(1, 1);
+    uint64_t Pm = 1;                         // P mod 2^50, tracked as P grows
     for (int r = 0; r < K; ++r) {
-        mpz_mul_ui(P.v, P.v, primes[r]);
-        mpz_mul_ui(Pm.v, Pm.v, primes[r]);
-        mpz_mod_ui(Pm.v, Pm.v, two50);
+        swi::mul_u32(P, primes[r]);
+        Pm = (uint64_t)(((unsigned __int128)Pm * primes[r]) % two50);
     }
 
     std::vector<uint32_t> p_inv(K), yr(K);
@@ -609,7 +608,6 @@ static bool swi_tabulate(Ctx& ctx, const uint32_t* q_limbs) {
     std::vector<uint32_t> tw_f((size_t)K * n, 0), tw_i((size_t)K * n, 0);
     std::vector<uint32_t> post((size_t)K * n, 0);        // psi^-j / N
 
-    std::vector<uint32_t> mt_half((size_t)L16, 0);
     for (int r = 0; r < K; ++r) {
         const uint32_t p = primes[r];
         p_inv[r] = compute_p_inv_neg(p);
@@ -617,19 +615,28 @@ static bool swi_tabulate(Ctx& ctx, const uint32_t* q_limbs) {
         alpha[r] = two50 / (uint64_t)p;
         for (int h = 0; h < L16; ++h) hw[(size_t)r * L16 + h] = pow2_16h_mod(h, p);
 
-        // M~_r = M_r mod q, exported as L16 little-endian 16-bit half-limbs.
-        MpzBox mr; mpz_divexact_ui(mr.v, P.v, p);
-        MpzBox t;  mpz_mod(t.v, mr.v, q.v);
-        MpzBox tk; mpz_mul_2exp(tk.v, t.v, 16);
-        swi_export_limbs(mt_half.data(), (L16 + 1) / 2, tk.v);
-        for (int h = 0; h < L16; ++h)
-            mt[(size_t)r * L16 + h] = (uint16_t)(mt_half[h] & 0xFFFFU);
+        // M~_r = M_r mod q, as L16 little-endian 16-bit half-limbs. The value
+        // is packed into 32-bit words and then split; reading the word buffer
+        // one word per half-limb (the earlier bug) zeroed the upper half of
+        // every M~_r and made the CRT reconstruction wrong.
+        const swi::big mr = swi::divmod_u32(P, p, nullptr);  // M_r = P / p_r
+        const swi::big t = swi::mod(mr, q);
+        swi::big tk = t;
+        swi::mul_u32(tk, 1U << 16);                          // t * 2^16
+        std::vector<uint32_t> mt_words((size_t)((L16 + 1) / 2), 0);
+        swi::to_limbs(mt_words.data(), (int)mt_words.size(), tk);
+        for (int h = 0; h < L16; ++h) {
+            const uint32_t w = mt_words[(size_t)(h >> 1)];
+            mt[(size_t)r * L16 + h] =
+                (uint16_t)((h & 1) ? (w >> 16) : (w & 0xFFFFU));
+        }
 
-        // y_r = M_r^-1 mod p_r, kept in [0, p).
-        MpzBox pm; mpz_mod_ui(pm.v, mr.v, p);
-        MpzBox pb; set_mpz_u32(pb.v, p);
-        MpzBox inv; mpz_invert(inv.v, pm.v, pb.v);
-        yr[r] = (uint32_t)mpz_get_ui(inv.v);
+        // y_r = M_r^-1 mod p_r, kept in [0, p). p_r is prime and M_r is a
+        // product of the other primes, so the residue is non-zero and Fermat
+        // gives the inverse.
+        uint32_t mr_mod_p = 0;
+        swi::divmod_u32(mr, p, &mr_mod_p);                  // M_r mod p_r
+        yr[r] = (uint32_t)mod_pow_u64(mr_mod_p, (uint64_t)p - 2, p);
     }
 
     for (int r = 0; r < K; ++r) {
@@ -668,25 +675,22 @@ static bool swi_tabulate(Ctx& ctx, const uint32_t* q_limbs) {
     // delta = 2^W - q. The fold is exact only when q is a power of two minus a
     // small delta, which is where the Crandall reduction applies.
     {
-        MpzBox twoW; mpz_ui_pow_ui(twoW.v, 2, (unsigned long)ctx.W);
-        MpzBox d;   mpz_sub(d.v, twoW.v, q.v);
-        if (mpz_sgn(d.v) < 0 || mpz_sizeinbase(d.v, 2) > 32) {
+        const swi::big d = swi::pow2_minus(q_limbs, L, ctx.W);
+        if (swi::bit_length(d) > 32) {
             std::fprintf(stderr, "[swi] q is not 2^W - delta with a 32-bit delta\n");
             return false;
         }
-        ctx.delta_u32 = (uint32_t)mpz_get_ui(d.v);
+        ctx.delta_u32 = d[0];
     }
 
     // P~ = P mod 2^(16*L16); the prep kernel subtracts v_j * P~ off the residue,
     // which is the 'round the mixed-radix quotient' step of the CRT.
     {
-        std::vector<uint32_t> pm_words((size_t)(2 * L), 0);
-        swi_export_limbs(pm_words.data(), 2 * L, Pm.v);
+        // P~ = P mod 2^50, as L16 little-endian 16-bit half-limbs. Pm is below
+        // 2^50, so only its first four half-limbs can be non-zero.
         std::vector<uint16_t> pt((size_t)L16, 0);
-        for (int h = 0; h < L16; ++h) {
-            uint32_t w = pm_words[h >> 1];
-            pt[h] = (uint16_t)((h & 1) ? (w >> 16) : (w & 0xFFFFU));
-        }
+        for (int h = 0; h < L16; ++h)
+            pt[h] = (h < 4) ? (uint16_t)((Pm >> (16 * h)) & 0xFFFFU) : 0;
         CUDA_CHK(cudaMemcpy(ctx.d_P_tilde_u16, pt.data(), pt.size() * sizeof(uint16_t),
                             cudaMemcpyHostToDevice));
         // Bias keeps the shared-memory accumulator non-negative while the
@@ -961,6 +965,7 @@ void swi_engine_destroy(swi_engine* e) {
 
 }  // extern "C"
 
+#if SWI_USE_GMP && !defined(SWI_LIBRARY_ONLY)
 // ---------------------------------------------------------------------------
 // 11. Independent reference: schoolbook multiplication in GMP
 // ---------------------------------------------------------------------------
@@ -1133,3 +1138,4 @@ int main(int argc, char** argv) {
 
     return run_point(B, N, W, do_verify);
 }
+#endif  // SWI_USE_GMP && !defined(SWI_LIBRARY_ONLY)

@@ -20,7 +20,6 @@ namespace {
 struct State {
     swi_engine* engine = nullptr;
     int B = 0, N = 0, L = 0, K = 0;
-    std::vector<uint32_t> c;  // B*N*L, reused for every case
 };
 
 }  // namespace
@@ -55,7 +54,6 @@ void* fherma_init(const fherma::Point& p) {
                                  std::to_string(L));
     }
     st->K = swi_engine_rns_limbs(st->engine);
-    st->c.assign(static_cast<size_t>(B) * N * L, 0u);
     return st;
 }
 
@@ -80,12 +78,16 @@ fherma::Outputs fherma_run(void* state, const fherma::Inputs& in) {
 }
 
 // Optional, and not the score. Brings the coefficients back and shapes them.
+//
+// The copy lands directly in the harness's output tensor. An earlier version
+// copied device -> State::c -> answer.c, which is two passes over 1.84 GB at
+// the ranked point: the second is host-to-host and is charged to d2h_s, whose
+// challenge limit is 0.25 s. One device-to-host copy is the whole transfer.
 fherma::Outputs fherma_d2h(void* state, fherma::Outputs answer) {
     State* st = static_cast<State*>(state);
-    swi_engine_d2h(st->engine, st->c.data());
-
     answer.c.shape = {st->B, st->N, st->L};
-    answer.c.data.assign(st->c.begin(), st->c.end());
+    answer.c.data.resize(static_cast<size_t>(st->B) * st->N * st->L);
+    swi_engine_d2h(st->engine, answer.c.data.data());
     return answer;
 }
 

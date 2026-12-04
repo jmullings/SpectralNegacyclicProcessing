@@ -14,6 +14,13 @@
 //
 // `main` is defined at file scope and named once, so a macro is enough to take
 // it out of the way. The renamed symbol is never called.
+//
+// SWI_LIBRARY_ONLY also drops the benchmark driver and every GMP-only helper
+// (the independent verifier, the q resolver, the sampling reference). They are
+// development tools, and the submitted target must build where GMP is not
+// installed — the FHERMA runner image carries nvcc and build-essential, not
+// libgmp-dev. The setup path uses include/swi_bigint.h instead.
+#define SWI_LIBRARY_ONLY 1
 #define main swi_ntt32_benchmark_main
 #include "swi_ntt32.cu"
 #undef main
